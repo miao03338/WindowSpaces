@@ -1,0 +1,15 @@
+.DS_Store
+/build/
+*.app/
+*.dSYM/
+*.xcuserstate
+*.p12
+*.pfx
+*.cer
+*.key
+*.mobileprovision
+*.log
+*.zip
+/qa/*
+!/qa/*.swift
+!/qa/*.sh

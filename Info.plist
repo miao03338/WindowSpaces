@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0"><dict>
+<key>CFBundleName</key><string>空间</string>
+<key>CFBundleDisplayName</key><string>空间</string>
+<key>CFBundleIdentifier</key><string>local.teacherdesk.WindowSpaces</string>
+<key>CFBundleExecutable</key><string>WindowSpaces</string>
+<key>CFBundleIconFile</key><string>Spaces.icns</string>
+<key>CFBundlePackageType</key><string>APPL</string>
+<key>CFBundleShortVersionString</key><string>3.1.2</string>
+<key>CFBundleVersion</key><string>19</string>
+<key>LSUIElement</key><true/>
+<key>LSMinimumSystemVersion</key><string>14.0</string>
+<key>NSHighResolutionCapable</key><true/>
+<key>NSAccessibilityUsageDescription</key><string>管理你指定的窗口，切换时收起、展开并恢复布局。</string>
+</dict></plist>
