@@ -16,7 +16,10 @@ struct LightButton: ButtonStyle {
     }
 }
 struct Board:View {
+    @AppStorage("window-pictures") private var pictures=true
     @ObservedObject var m:Model
+    @ObservedObject var shelf:FolderShelf
+    @State private var folders=false
     var dismiss:()->Void
     var settings:()->Void
     var quit:()->Void
@@ -49,8 +52,8 @@ struct Board:View {
                 Text(m.paused ? "已暂停自动归类":m.outside ? "当前为全屏或其他桌面":"原生桌面 · \(m.totalCount) 个窗口").font(.system(size:11)).foregroundStyle(.secondary)
             }
             Spacer()
-            if rules {
-                glyph("chevron.backward","返回"){rules=false}
+            if rules || folders {
+                glyph("chevron.backward","返回"){rules=false;folders=false}
             } else {
             glyph(help ? "chevron.backward":"questionmark.circle",help ? "返回":"使用帮助"){help.toggle();m.cancelEdit()}
             }
@@ -187,6 +190,17 @@ struct Board:View {
             }
         }
     }
+    var folderButton:some View {
+        Button {shelf.message="";folders=true} label:{
+            HStack(spacing:7){
+                Image(systemName:"folder").foregroundStyle(accent)
+                Text("桌面文件夹").font(.system(size:13,weight:.medium))
+                Spacer()
+                Text(shelf.enabled ? (m.outside ? "其他桌面":"本空间 \(shelf.entries(m.current).count) 个入口"):"已隐藏").font(.system(size:12)).foregroundStyle(.secondary)
+                Image(systemName:"chevron.right").font(.system(size:10)).foregroundStyle(.secondary)
+            }.padding(.horizontal,8).frame(height:33).background(Color.primary.opacity(0.04),in:RoundedRectangle(cornerRadius:9))
+        }.buttonStyle(.plain)
+    }
     var autoButton:some View {
         Button {rules=true} label:{
             HStack(spacing:7){
@@ -260,10 +274,10 @@ struct Board:View {
                 Image(systemName:"rectangle.stack").foregroundStyle(accent)
                 Text("精简 ⌘Tab").font(.system(size:13,weight:.medium))
                 Spacer()
-                Text("仅有窗口的应用").font(.system(size:12)).foregroundStyle(.secondary)
+                Text("↓ 选窗口").font(.system(size:12)).foregroundStyle(.secondary)
             }
         }.toggleStyle(.switch).controlSize(.small).padding(.horizontal,8).frame(minHeight:24)
-         .help("跨桌面显示有窗口的应用。关闭后恢复系统切换器。")
+         .help("按住 ⌘，Tab 选应用，↓ 展开窗口，← → 选择，松开 ⌘ 打开。")
     }
     var groupControl:some View {
         Toggle(isOn:Binding(get:{m.fastGroups},set:{m.configureFast($0)})) {
@@ -281,7 +295,15 @@ struct Board:View {
             Text("第一次使用").font(.headline)
             Text("1　点选窗口，按 Control ＋ 数字将它送入对应空间。例如 ⌃1 送入第 1 个空间，人留在原处。按 ⌃⌥⌘A 加入当前空间。\n\n2　按住 ⌘，每点一下 Caps Lock 前进一格，松开 ⌘ 切换。按住 ⇧ 可反向选择。也可按 ⌃⌥⌘ 加数字直达。\n\n3　按 ⌃⌥⌘B 返回上一空间。点窗口右侧的 ··· 可以设置别名、移动或解除管理。按 ⌃⌥⌘R 暂停或恢复自动归类。")
             Divider()
-            Text("原生模式使用调度中心的普通桌面。全屏窗口、弹窗和标签页不能单独移动。关闭精简 ⌘Tab 后恢复原生应用列表。退出时保留桌面布局。").foregroundStyle(.secondary)
+            Text("按住 ⌘ 用 Tab 选应用，点 ↓ 展开独立窗口，← → 选择，↑ 返回，松开 ⌘ 打开。按 Esc 可取消。\n\n原生模式使用调度中心的普通桌面。全屏窗口、弹窗和标签页不能单独移动。关闭精简 ⌘Tab 后恢复原生应用列表。退出时保留桌面布局。").foregroundStyle(.secondary)
+            Toggle("展开窗口时显示缩略图",isOn:$pictures).toggleStyle(.switch).controlSize(.small)
+            if pictures && !CGPreflightScreenCaptureAccess() {
+                Text("暂时按标题选窗。允许「空间」录制屏幕后可显示缩略图，画面仅在本机临时使用。").font(.caption).foregroundStyle(.secondary)
+                Button("打开屏幕录制设置…"){
+                    dismiss()
+                    if let url=URL(string:"x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture"){NSWorkspace.shared.open(url)}
+                }.buttonStyle(.link)
+            }
             if !m.conflicts.isEmpty {Text("有快捷键被占用，请使用菜单栏操作。").foregroundStyle(.orange)}
             Button("返回空间"){help=false}
         }.font(.system(size:13)).fixedSize(horizontal:false,vertical:true)
@@ -289,7 +311,8 @@ struct Board:View {
     var body:some View {
         VStack(alignment:.leading,spacing:12) {
             header
-            if rules {rulesBody}
+            if folders {FolderSettings(shelf:shelf,model:m,dismiss:dismiss,done:{folders=false})}
+            else if rules {rulesBody}
             else if help {helpBody}
             else if m.isEditing {editor}
             else if let id=m.deleting,let s=m.spaces.first(where:{$0.id==id}){
@@ -299,7 +322,7 @@ struct Board:View {
             } else {
                 spaces
                 Divider()
-                if m.trusted {windows;autoButton;followControl;tabControl;capsControl} else {grant}
+                if m.trusted {windows;VStack(spacing:4){folderButton;autoButton};followControl;tabControl;capsControl} else {grant}
                 if !m.notice.isEmpty && m.trusted {
                     Text(m.notice).foregroundStyle(m.problem ? Color.orange:Color.secondary).font(.system(size:11)).lineLimit(3).fixedSize(horizontal:false,vertical:true)
                 }

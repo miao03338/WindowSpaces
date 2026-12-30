@@ -216,7 +216,7 @@ final class FocusFollow {
         }
     }
     private func enqueue(_ pid:pid_t){
-        if model?.restoringCompanion(pid)==true {return}
+        if model?.exactPID==pid || model?.restoringCompanion(pid)==true {return}
         ticket+=1
         guard let m=model,m.followEnabled,m.trusted,!m.previewing,
               (observers[pid] != nil || m.windows.contains(where:{$0.app.processIdentifier==pid && !$0.pinned}) || NSRunningApplication(processIdentifier:pid)?.bundleIdentifier.flatMap({m.fixedApps[$0]}) != nil) else{activationPID=nil;return}

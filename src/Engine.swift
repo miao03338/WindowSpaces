@@ -428,8 +428,93 @@ final class Model:ObservableObject {
             go(id)
         }
     }
-    // Snapshot only numeric IDs on the main thread. WindowServer enumeration
-    // and accessibility lookups for the chooser run on its background queue.
+    // Window selection is explicit. A desktop move here changes the view,
+    // never the saved owner of the selected window.
+    private var exactChoice=0
+    private(set) var exactPID:pid_t?
+    func endWindowChoice(){
+        exactChoice+=1;exactPID=nil
+    }
+    func pickerInfo(_ pid:pid_t)->([UInt64:String],[UInt32:String]){
+        var labels=[UInt64:String](),aliases=[UInt32:String]()
+        if let map=nativeMap {
+            for (i,space) in spaces.enumerated(){
+                if let n=nativeID(space.id,map) {labels[n]="\(i+1) · "+space.name}
+            }
+        }
+        for w in windows where w.app.processIdentifier==pid && !w.app.isTerminated {
+            if let n=w.identity {aliases[n]=w.nickname}
+        }
+        for t in pending where t.pid==pid && t.running != nil {aliases[t.window]=t.nickname}
+        return (labels,aliases)
+    }
+    func activateWindow(_ app:NSRunningApplication,number:UInt32){
+        guard trusted,!app.isTerminated,!previewing,!isEditing,deleting==nil else{return}
+        let pid=app.processIdentifier
+        let rows=CGWindowListCopyWindowInfo(.optionAll,0) as? [[String:Any]] ?? []
+        let root=AXUIElementCreateApplication(pid)
+        AXUIElementSetMessagingTimeout(root,0.09)
+        func element()->AXUIElement? {
+            (get(root,"AXWindows") as? [AXUIElement])?.first{windowNumber($0)==number}
+        }
+        guard rows.contains(where:{$0["kCGWindowOwnerPID"] as? Int32==pid && $0["kCGWindowNumber"] as? UInt32==number}) || element() != nil else{
+            report("所选窗口已关闭。",true);return
+        }
+        let locations=desktops.locations(number)
+        // Apps may keep a closed NSWindow object alive for reuse.
+        if !app.isHidden && (locations.isEmpty || locations.contains(nativeMap?.active ?? 0)) && element()==nil {
+            report("所选窗口已关闭。",true);return
+        }
+        var destination:UInt64?
+        if locations.count==1,let id=locations.first,let map=nativeMap,id != map.active {
+            guard let space=owner(id,map) else {report("所选窗口在未绑定的桌面。",true);return}
+            destination=id;go(space)
+        }
+        endWindowChoice()
+        let choice=exactChoice,seq=switchSeq
+        exactPID=pid
+        onLayoutChange?()
+        let stamp=ProcessInfo.processInfo.systemUptime
+        if app.isHidden {_=app.unhide()}
+        func attempt(_ i:Int) {
+            guard exactChoice==choice else{return}
+            let elapsed=ProcessInfo.processInfo.systemUptime-stamp
+            let interrupted=[CGEventType.keyDown,.leftMouseDown,.rightMouseDown,.otherMouseDown,.scrollWheel].contains{
+                CGEventSource.secondsSinceLastEventType(.combinedSessionState,eventType:$0)<elapsed-0.035
+            }
+            guard !interrupted,seq==switchSeq,!app.isTerminated,!previewing else{endWindowChoice();return}
+            let arrived=destination==nil || nativeMap?.active==destination
+            let currentElement=arrived ? element():nil
+            if arrived && destination==nil && currentElement==nil && i>=2 {
+                endWindowChoice();report("所选窗口已关闭。",true);return
+            }
+            if let el=currentElement {
+                AXUIElementSetMessagingTimeout(el,0.09)
+                guard get(el,"AXModal") as? Bool != true,get(el,"AXFullScreen") as? Bool != true else{endWindowChoice();return}
+                let focused=get(root,"AXFocusedWindow")
+                if focused.map({CFEqual($0,el)})==true && NSWorkspace.shared.frontmostApplication?.processIdentifier==pid && get(el,"AXMinimized") as? Bool==false {
+                    AXUIElementPerformAction(el,kAXRaiseAction as CFString)
+                    endWindowChoice();return
+                }
+                if get(el,"AXMinimized") as? Bool==true {AXUIElementSetAttributeValue(el,"AXMinimized" as CFString,kCFBooleanFalse)}
+                AXUIElementSetAttributeValue(el,"AXMain" as CFString,kCFBooleanTrue)
+                AXUIElementPerformAction(el,kAXRaiseAction as CFString)
+                if NSWorkspace.shared.frontmostApplication?.processIdentifier != pid {
+                    _=app.activate()
+                    AXUIElementSetAttributeValue(root,"AXFrontmost" as CFString,kCFBooleanTrue)
+                }
+                AXUIElementSetAttributeValue(el,"AXFocused" as CFString,kCFBooleanTrue)
+                AXUIElementPerformAction(el,kAXRaiseAction as CFString)
+            }
+            guard i<15 else {endWindowChoice();report("未能聚焦所选窗口。",true);return}
+            DispatchQueue.main.asyncAfter(deadline:.now()+0.065){[weak self] in
+                guard self?.exactChoice==choice else{return}
+                attempt(i+1)
+            }
+        }
+        attempt(0)
+    }
+    // Only numeric IDs are needed for the ordinary app chooser.
     func tabSnapshot()->(DesktopMap,Set<UInt32>)? {
         guard let map=nativeMap else{return nil}
         let managed=Set(windows.compactMap{$0.identity}+pending.compactMap{$0.running != nil ? $0.window:nil})

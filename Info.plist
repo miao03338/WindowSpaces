@@ -7,8 +7,8 @@
 <key>CFBundleExecutable</key><string>WindowSpaces</string>
 <key>CFBundleIconFile</key><string>Spaces.icns</string>
 <key>CFBundlePackageType</key><string>APPL</string>
-<key>CFBundleShortVersionString</key><string>3.1.2</string>
-<key>CFBundleVersion</key><string>19</string>
+<key>CFBundleShortVersionString</key><string>4.1.0</string>
+<key>CFBundleVersion</key><string>22</string>
 <key>LSUIElement</key><true/>
 <key>LSMinimumSystemVersion</key><string>14.0</string>
 <key>NSHighResolutionCapable</key><true/>

@@ -17,7 +17,9 @@ final class AppChooser {
     private var apps=[NSRunningApplication]()
     private var selected=0
     private var panel:NSPanel?
+    let picker=WindowPicker()
     private var claimed=false
+    private var navigationKeys=Set<Int64>()
     private var expires:Timer?
     private let center=NSWorkspace.shared.notificationCenter
     weak var model:Model?
@@ -107,7 +109,7 @@ final class AppChooser {
     }
     private func consume(_ type:CGEventType,_ e:CGEvent)->Bool {
         if type == .tapDisabledByTimeout || type == .tapDisabledByUserInput {
-            finish(false);claimed=false
+            finish(false);claimed=false;navigationKeys.removeAll()
             if let port=port {CGEvent.tapEnable(tap:port,enable:true)}
             return false
         }
@@ -118,11 +120,27 @@ final class AppChooser {
         }
         let code=e.getIntegerValueField(.keyboardEventKeycode)
         if type == .keyUp {
+            if navigationKeys.remove(code) != nil {return true}
             if code==kVK_Tab && claimed {claimed=false;return true}
             return false
         }
+        if showing && (code==kVK_Escape || code==kVK_DownArrow || code==kVK_LeftArrow || code==kVK_RightArrow || (code==kVK_UpArrow && picker.expanded)) {
+            navigationKeys.insert(code)
+        }
         if showing && code==kVK_Escape {finish(false);return true}
-        if showing && (code==kVK_LeftArrow || code==kVK_RightArrow) {step(code==kVK_LeftArrow);return true}
+        if showing && code==kVK_DownArrow {
+            if picker.expanded {picker.advance(1)}
+            else if let model=model,let frame=panel?.frame,apps.indices.contains(selected) {
+                picker.begin(apps[selected],model:model,under:frame)
+            }
+            return true
+        }
+        if showing && code==kVK_UpArrow && picker.expanded {picker.cancel();return true}
+        if showing && (code==kVK_LeftArrow || code==kVK_RightArrow) {
+            if picker.expanded {picker.advance(code==kVK_LeftArrow ? -1:1)}
+            else {step(code==kVK_LeftArrow)}
+            return true
+        }
         guard code==kVK_Tab,e.flags.contains(.maskCommand),e.flags.intersection([.maskAlternate,.maskControl]).isEmpty,
               !IsSecureEventInputEnabled(),model?.previewing != true else{
             if showing {finish(false)}
@@ -131,7 +149,7 @@ final class AppChooser {
         if !showing {
             let running=choices()
             guard !running.isEmpty else{return false}
-            generation+=1
+            generation+=1;model?.endWindowChoice()
             beforeShow?()
             apps=running
             selected=apps.first==NSWorkspace.shared.frontmostApplication ? 0:(e.flags.contains(.maskShift) ? 0:-1)
@@ -139,6 +157,7 @@ final class AppChooser {
                 if !CGEventSource.flagsState(.combinedSessionState).contains(.maskCommand){self?.finish(false)}
             }
         }
+        if picker.expanded {picker.cancel()}
         claimed=true
         step(e.flags.contains(.maskShift))
         return true
@@ -179,8 +198,20 @@ final class AppChooser {
         expires?.invalidate();expires=nil
         let target=apps.indices.contains(selected) ? apps[selected]:nil
         apps=[];panel?.orderOut(nil)
-        guard commit,let app=target,!app.isTerminated else{return}
+        guard commit,let app=target,!app.isTerminated else{picker.cancel();return}
         let choice=generation
+        if picker.expanded {
+            let released=ProcessInfo.processInfo.systemUptime
+            picker.release{[weak self] number in
+                DispatchQueue.main.async{[weak self] in
+                    guard let self=self,self.active,self.generation==choice,!self.showing else{return}
+                    let age=ProcessInfo.processInfo.systemUptime-released
+                    guard ![CGEventType.keyDown,.leftMouseDown,.rightMouseDown,.scrollWheel].contains(where:{CGEventSource.secondsSinceLastEventType(.combinedSessionState,eventType:$0)<age}) else{return}
+                    self.model?.activateWindow(app,number:number)
+                }
+            }
+            return
+        }
         DispatchQueue.main.async{[weak self] in
             guard let self=self,self.active,self.generation==choice,!app.isTerminated else{return}
             let stamp=ProcessInfo.processInfo.systemUptime
@@ -196,7 +227,7 @@ final class AppChooser {
         }
     }
     func stop(){
-        generation+=1;finish(false);claimed=false
+        generation+=1;model?.endWindowChoice();finish(false);claimed=false;navigationKeys.removeAll()
         if let t=observer {center.removeObserver(t);observer=nil}
         timer?.invalidate();timer=nil
         if let s=source {CFRunLoopRemoveSource(CFRunLoopGetMain(),s,.commonModes);source=nil}

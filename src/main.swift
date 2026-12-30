@@ -6,6 +6,7 @@ final class Agent:NSObject, NSApplicationDelegate, NSPopoverDelegate {
     let item=NSStatusBar.system.statusItem(withLength:NSStatusItem.variableLength)
     let pop=NSPopover()
     var timer:Timer?
+    lazy var shelf=FolderShelf(m.store,spaces:m.spaces)
     lazy var follower=FocusFollow(m)
     lazy var watcher=NewWindows(m)
     var lastTrusted=false
@@ -36,6 +37,7 @@ final class Agent:NSObject, NSApplicationDelegate, NSPopoverDelegate {
     }
     func refresh(){
         if m.trusted != lastTrusted { lastTrusted=m.trusted;watcher.sync();updateShortcut();chooser.configure() }
+        shelf.display(m.native && !m.outside && m.trusted ? m.current:nil,spaces:m.spaces)
         follower.sync()
         let misses=keys.update(m.spaces.count,allowed:m.trusted)
         if m.conflicts != misses {m.conflicts=misses}
@@ -50,7 +52,7 @@ final class Agent:NSObject, NSApplicationDelegate, NSPopoverDelegate {
     func show(){
         guard !pop.isShown,let b=item.button else {return}
         m.cancelEdit();m.capture();if m.native && m.trusted {m.syncDesktop()};refresh()
-        let panel=Board(m:m,dismiss:{[weak self] in self?.close()},settings:{[weak self] in self?.openSettings()},quit:{NSApp.terminate(nil)})
+        let panel=Board(m:m,shelf:shelf,dismiss:{[weak self] in self?.close()},settings:{[weak self] in self?.openSettings()},quit:{NSApp.terminate(nil)})
         let host=NSHostingController(rootView:panel)
         host.sizingOptions=[.preferredContentSize]
         pop.contentViewController=host
